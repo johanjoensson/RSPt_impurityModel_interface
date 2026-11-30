@@ -173,6 +173,8 @@ def write_problem(
     layout,
     operators=None,
     shell_ls=None,
+    fit_rotation=None,
+    ed_rotation=None,
 ):
     """Write the solver problem of this iteration into its group.  Rank 0 only.
 
@@ -180,6 +182,8 @@ def write_problem(
     temperature on its basis options), ``layout`` the ``(impurity, valence, conduction)`` orbital
     indices, ``operators`` the model's :class:`LocalOperators` (solver basis) or ``None``.  Next to the solver's own record this stamps the fit options, the bath size, the
     ``corr_to_solver`` rotation (so the archive is self-contained) and the versions that made it.
+    ``corr_to_solver = fit_rotation @ ed_rotation``: RSPt's basis -> fitting basis -> ED basis; the
+    two factors are stored too when given.
     """
     impurity, valence, conduction = layout
     with h5.File(filename, "a") as f:
@@ -222,6 +226,10 @@ def write_problem(
             except PackageNotFoundError:
                 pass
         write_dataset(group, "corr_to_solver", corr_to_solver)
+        if fit_rotation is not None:
+            write_dataset(group, "fit_rotation", fit_rotation)
+        if ed_rotation is not None:
+            write_dataset(group, "ed_rotation", ed_rotation)
 
 
 def write_selfenergy(filename, label, results, sig_static, sig_real, sig, rotate_green, u):

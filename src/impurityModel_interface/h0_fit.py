@@ -8,8 +8,11 @@ run on the *same* bath fit -- and the seed for the next iteration's warm start.
 from dataclasses import dataclass
 
 import numpy as np
+from rspt2spectra.block_structure import project_to_blocks
+from rspt2spectra.ed_basis import choose_ed_basis
 from rspt2spectra.h0 import assemble_h0, bath_fit_fingerprint, fit_bath, fit_window, prepare_hyb_fit
 from rspt2spectra.plot import plot_hyb_fit
+from rspt2spectra.utils import count_u_terms, rotate_4index_U, rotate_matrix
 
 from . import archive
 from .mpi import on_root
@@ -34,6 +37,13 @@ class FittedH0:
     block_structure: object
     #: Whether ``symm_prec`` neglected a coupling the default threshold would have kept.
     neglected_couplings: bool
+    #: ``R``: the impurity rotation the solver works in, in the fitting basis (columns: solver
+    #: orbitals in the fitting orbitals).  RSPt's basis -> solver basis is ``rotation @ solver_rotation``.
+    solver_rotation: np.ndarray = None
+    #: Impurity orbitals of each block of the solver Hamiltonian, in the solver basis.
+    solver_blocks: list = None
+    #: What :func:`rspt2spectra.ed_basis.choose_ed_basis` reported (empty for ``ed_basis fit``).
+    ed_info: dict = None
 
 
 def fit_h0(
@@ -60,7 +70,7 @@ def fit_h0(
         Local Hamiltonian and real-frequency hybridization function (``hyb`` has the frequency
         first), in RSPt's correlated basis.
     n_baths : int
-        Bath states per hybridizing block, on average.
+        Bath orbitals per hybridizing impurity orbital, on average.
     options : rspt2spectra.FitOptions
     u4, rot_to_spherical : np.ndarray
         The Coulomb tensor and the map to spherical harmonics, which steer the choice of fitting
@@ -83,6 +93,7 @@ def fit_h0(
         to_spherical=rot_to_spherical,
         max_u_densify=options.u_densify,
         comm=comm,
+        u_budget=options.fit_u_budget,
     )
     block_structure = fit_basis.block_structure
     # Everything the stored fit depends on: the hybridization and basis, and nBaths, mesh, gamma, weight.
@@ -168,6 +179,10 @@ def fit_h0(
         )
         for index, figure in enumerate(figures):
             figure.savefig(f"bath_state_resolved_hybridization_fit_block_{index}.png")
+    solver_rotation, solver_blocks, ed_info = on_root(
+        comm,
+        lambda: _ed_basis(fit_basis, H_imp, v, H_bath, u4, rot_to_spherical, w, eim, x_lim, options, verbose),
+    )
     return FittedH0(
         H_imp=H_imp,
         impurity_indices=impurity,
@@ -179,4 +194,63 @@ def fit_h0(
         rotation=fit_basis.Q,
         block_structure=block_structure,
         neglected_couplings=fit_basis.neglected_couplings,
+        solver_rotation=solver_rotation,
+        solver_blocks=solver_blocks,
+        ed_info=ed_info,
     )
+
+
+def _ed_basis(fit_basis, H_imp, v, H_bath, u4, rot_to_spherical, w, eim, x_lim, options, verbose):
+    """``(R, blocks, info)``: the solver basis in the fitting basis (``ed_basis``), rank 0's decision.
+
+    ``ed_basis fit`` solves in the fitting basis (``R = I``, the fit's blocks).  ``separate`` hands
+    the fitted model -- in the fitting basis, after the ``symm_prec`` projection -- to
+    :func:`rspt2spectra.ed_basis.choose_ed_basis`, with the Coulomb budget counted against RSPt's
+    native tensor.
+    """
+    Q = fit_basis.Q
+    fit_blocks = [list(b) for b in fit_basis.block_structure.blocks]
+    n = Q.shape[0]
+    if options.ed_basis == "fit":
+        return np.eye(n, dtype=complex), fit_blocks, {}
+    info = {}
+    H_imp_fit = project_to_blocks(rotate_matrix(H_imp, Q), fit_blocks)
+    R, blocks = choose_ed_basis(
+        H_imp_fit,
+        v @ Q,
+        H_bath,
+        rotate_4index_U(u4, Q),
+        to_spherical=np.conj(Q.T) @ rot_to_spherical,
+        w=w,
+        eim=eim,
+        x_lim=x_lim,
+        max_u_densify=options.u_densify,
+        u_terms_reference=count_u_terms(u4),
+        tol=options.symm_prec,
+        info=info,
+    )
+    if verbose:
+        print(
+            "ed_basis separate (default since Dec 2026): the fitting basis carries no Coulomb budget; the ED "
+            "basis is chosen on the fitted model. 'ed_basis fit' on the solver line restores the single basis.",
+            flush=True,
+        )
+        n_ref = max(info["u_terms_reference"], 1)
+        if info["changed"]:
+            print(
+                f"ED basis: {info['shape']} (rotated away from the fitting basis); Coulomb terms "
+                f"{info['u_terms_fit']} -> {info['u_terms']} (x{info['u_terms'] / n_ref:.2f} of RSPt's, "
+                f"allowed x{options.u_densify:g}); solver blocks {info['sizes_fit']} -> {info['sizes']}.",
+                flush=True,
+            )
+        else:
+            print(
+                f"ED basis: the fitting basis; Coulomb terms {info['u_terms']} "
+                f"(x{info['u_terms'] / n_ref:.2f} of RSPt's, allowed x{options.u_densify:g}); "
+                f"solver blocks {info['sizes']}.",
+                flush=True,
+            )
+    if not info["changed"]:
+        # The fitting basis stays: so do its blocks, exactly as with ``ed_basis fit``.
+        return np.eye(n, dtype=complex), fit_blocks, info
+    return R, [[int(i) for i in b] for b in blocks], info

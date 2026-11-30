@@ -35,10 +35,11 @@ class Problem:
     model: ImpurityModel
     basis: object
     solver: object
-    #: Block partition of the fit; the double counting carries no coupling between blocks.
+    #: Block partition of the solver Hamiltonian (the fit's unless the ED basis mixes its blocks);
+    #: the double counting carries no coupling between blocks.
     blocks: list
-    #: Rotation from the fitting basis (the solver's) to RSPt's correlated basis: columns are the
-    #: fitting orbitals expressed in RSPt's orbitals.
+    #: Rotation from the solver (ED) basis to RSPt's correlated basis, ``Q_fit @ R``: columns are
+    #: the solver orbitals expressed in RSPt's orbitals.
     corr_to_solver: np.ndarray
     #: RSPt's incoming double counting, in the fitting basis.
     sig_dc: np.ndarray
@@ -299,26 +300,39 @@ def prepare_problem(call, line, comm):
                 f"hybridizing (hyb_tol {line.fit.hyb_tol:g}); the charge restriction follows the latter."
             )
     # The fit neglected the couplings between blocks (symm_prec) in its own basis, in which the
-    # impurity block, the hopping and the double counting are exactly block diagonal.  That is the
-    # basis the solver must work in: rotated back to RSPt's basis the neglected couplings are
-    # spread over all orbitals again and the solver would merge the blocks.  So the interaction, the
-    # Green's functions and the double counting follow the fit, and ``corr_to_solver`` is the
-    # rotation back to RSPt's correlated basis.
-    rotation = fitted.rotation
+    # impurity block, the hopping and the double counting are exactly block diagonal.  Rotated back
+    # to RSPt's basis the neglected couplings would be spread over all orbitals again and the solver
+    # would merge the blocks.  So the one-body quantities are projected in the fitting basis and
+    # only then rotated on, by ``R``, into the solver (ED) basis that ``ed_basis`` chose on the fitted
+    # model; the interaction, the Green's functions and the double counting follow, and
+    # ``corr_to_solver = Q_fit @ R`` is the rotation back to RSPt's correlated basis.
+    fit_rotation = fitted.rotation
+    fit_blocks = fitted.block_structure.blocks
+    R = fitted.solver_rotation if fitted.solver_rotation is not None else np.eye(n_orb, dtype=complex)
+    rotation = fit_rotation @ R
+    blocks = fitted.solver_blocks if fitted.solver_blocks is not None else fit_blocks
     if rank == 0:
-        deviation = np.max(np.abs(rotation - np.eye(n_orb)))
+        deviation = np.max(np.abs(fit_rotation - np.eye(n_orb)))
         print(f"Max abs deviation of the fitting basis from RSPt's correlated basis: {deviation:.3e}")
-    blocks = fitted.block_structure.blocks
+        if fitted.ed_info and fitted.ed_info.get("changed"):
+            change = np.max(np.abs(R - np.eye(n_orb)))
+            print(f"The ED basis is rotated from the fitting basis (max abs |R - 1| = {change:.3e}).")
+
+    def to_solver(matrix):
+        """Project on the fitting blocks in the fitting basis, then rotate into the solver basis."""
+        in_fit = project_to_blocks(rotate_matrix(matrix, fit_rotation), fit_blocks)
+        return project_to_blocks(rotate_matrix(in_fit, R), blocks)
+
     n_total = fitted.H_solver.shape[0]
     full_rotation = np.eye(n_total, dtype=complex)
     full_rotation[np.ix_(fitted.impurity_indices, fitted.impurity_indices)] = rotation
     H_solver = rotate_matrix(fitted.H_solver, full_rotation)
-    H_imp = project_to_blocks(rotate_matrix(fitted.H_imp, rotation), blocks)
+    H_imp = to_solver(fitted.H_imp)
     v = fitted.v @ rotation
     hyb = rotate_Greens_function(hyb, rotation)
     h_dft = rotate_matrix(h_dft, rotation)
     u4 = rotate_4index_U(u4, rotation)
-    sig_dc_fit = project_to_blocks(rotate_matrix(sig_dc, rotation), blocks)
+    sig_dc_fit = to_solver(sig_dc)
     # Only if the fit neglected something are its one-body blocks authoritative and the interaction
     # must not merge them back; otherwise the safety net stays on.
     basis = replace(basis, interaction_merges_blocks=not fitted.neglected_couplings)

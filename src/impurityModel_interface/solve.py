@@ -107,6 +107,8 @@ def solve(call, comm=None):
                 u4=problem.u4,
                 dc=problem.sig_dc,
                 corr_to_solver=problem.corr_to_solver,
+                fit_rotation=problem.fitted.rotation,
+                ed_rotation=problem.fitted.solver_rotation,
                 rot_to_spherical=problem.rot_to_spherical,
                 layout=(
                     problem.fitted.impurity_indices,
