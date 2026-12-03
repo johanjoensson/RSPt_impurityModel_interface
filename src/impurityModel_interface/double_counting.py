@@ -74,13 +74,13 @@ def _criterion(request, model, basis, solver, *, w, tau, nominal_occ, comm, verb
             **solves,
         )
     if request.mode == "fll":
-        return fll_dc(model, tau=tau, n=request.target), None
+        return fll_dc(model, rank=comm.rank, tau=tau, n=request.target), None
     if request.mode == "amf":
-        return amf_dc(model, tau=tau), None
+        return amf_dc(model, rank=comm.rank, tau=tau), None
     if request.mode in ("sigma_inf", "sigmainf"):
-        return sigma_inf_dc(model, tau=tau), None
+        return sigma_inf_dc(model, rank=comm.rank, tau=tau), None
     assert request.mode == "nominal"
-    return nominal_dc(model, nominal_occ), None
+    return nominal_dc(model, nominal_occ, rank=comm.rank), None
 
 
 def run_double_counting(
