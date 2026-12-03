@@ -14,7 +14,7 @@ _KIND = {"c": 1, "f": 2, "i": 3, "S": 5}
 
 
 def make_ffi():
-    import cffi
+    import cffi  # noqa: PLC0415 -- optional: the tests that need it skip without it
 
     text = HEADER.read_text()
     typedef = re.search(r"typedef struct \{.*?\} impmod_field;", text, re.S).group(0)

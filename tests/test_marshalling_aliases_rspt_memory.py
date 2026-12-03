@@ -20,9 +20,9 @@ import pytest
 
 pytest.importorskip("cffi")
 pytest.importorskip("mpi4py")
-from rspt_table import build_table, make_ffi, raw  # noqa: E402
+from rspt_table import build_table, make_ffi, raw
 
-from impurityModel_interface import entry  # noqa: E402
+from impurityModel_interface import entry
 
 N_ORB, N_IW, N_W = 4, 6, 8
 OUTPUTS = ("sig", "sig_real", "sig_static", "sig_dc")

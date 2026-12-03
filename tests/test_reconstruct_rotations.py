@@ -40,7 +40,11 @@ def _reference(corr_to_spherical_in, n_orb, n_rot_cols, n_orb_full):
 @pytest.mark.parametrize("n_orb, n_rot_cols, n_orb_full", [(10, 5, 5), (6, 3, 5), (10, 10, 10), (6, 6, 10)])
 def test_single_shell_equals_the_previous_implementation_bit_for_bit(n_orb, n_rot_cols, n_orb_full):
     rng = np.random.default_rng(11)
-    sph_in = _one_spin_inputs(n_orb, n_rot_cols, n_orb_full, rng) if n_rot_cols != n_orb else rng.random((n_orb, n_orb_full)) + 0j
+    sph_in = (
+        _one_spin_inputs(n_orb, n_rot_cols, n_orb_full, rng)
+        if n_rot_cols != n_orb
+        else rng.random((n_orb, n_orb_full)) + 0j
+    )
     np.testing.assert_array_equal(
         reconstruct_corr_to_spherical(sph_in, n_orb, n_rot_cols, n_orb_full),
         _reference(sph_in, n_orb, n_rot_cols, n_orb_full),

@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from os import devnull
 
 import numpy as np
+from impurityModel import api
 from impurityModel.api import Meshes, calc_selfenergy
 from mpi4py import MPI
 from rspt2spectra.utils import rotate_Greens_function
@@ -82,7 +83,8 @@ def solve(call, comm=None):
         line = parse_solver_line(solver_line)
         if comm.rank == 0 and len(solver_line.strip()) >= 120 and not re.search(r"[!#]", solver_line):
             print(
-                "WARNING: the solver line fills all 120 characters of RSPt's solver string; the last option may have been cut off.",
+                "WARNING: the solver line fills all 120 characters of RSPt's solver string; "
+                "the last option may have been cut off.",
                 flush=True,
             )
         request = parse_dc_line(call.dc_line) if call.task == "dc" else None
@@ -211,11 +213,10 @@ def run_selfenergy(problem, call, request, comm):
 
 def run_spectra(problem, call, request, comm):
     """Spectra of the fitted model; the requests come from ``impurityModel.toml``.  Nothing goes back to RSPt."""
-    from impurityModel.api import calc_spectroscopy, find_environment_file, load_spectroscopy_requests, save_spectra
-
+    # Looked up on ``api`` at call time, so a test can stand in for the spectroscopy entry points.
     try:
-        requests = load_spectroscopy_requests(find_environment_file(), comm=comm)
-        result = calc_spectroscopy(
+        requests = api.load_spectroscopy_requests(api.find_environment_file(), comm=comm)
+        result = api.calc_spectroscopy(
             problem.model,
             requests,
             problem.basis,
@@ -225,7 +226,7 @@ def run_spectra(problem, call, request, comm):
             cluster_label=call.label,
         )
         if comm.rank == 0:
-            save_spectra(result, f"spectra-{call.label}.h5")
+            api.save_spectra(result, f"spectra-{call.label}.h5")
     except Exception:
         print(f"Exception caught on rank {comm.rank}!\n{traceback.format_exc()}", flush=True)
         comm.Abort(-1)

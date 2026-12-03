@@ -39,11 +39,11 @@ class FittedH0:
     neglected_couplings: bool
     #: ``R``: the impurity rotation the solver works in, in the fitting basis (columns: solver
     #: orbitals in the fitting orbitals).  RSPt's basis -> solver basis is ``rotation @ solver_rotation``.
-    solver_rotation: np.ndarray = None
+    solver_rotation: np.ndarray | None = None
     #: Impurity orbitals of each block of the solver Hamiltonian, in the solver basis.
-    solver_blocks: list = None
+    solver_blocks: list | None = None
     #: What :func:`rspt2spectra.ed_basis.choose_ed_basis` reported (empty for ``ed_basis fit``).
-    ed_info: dict = None
+    ed_info: dict | None = None
 
 
 def fit_h0(

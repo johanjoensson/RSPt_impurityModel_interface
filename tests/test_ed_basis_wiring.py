@@ -7,8 +7,6 @@ replaced by a spy that returns a known matrix expressed in the solver basis it w
 runs; the bath fit and the archive are real.
 """
 
-import sys
-
 import h5py as h5
 import numpy as np
 import pytest
@@ -20,21 +18,12 @@ from rspt2spectra.utils import count_u_terms, rotate_4index_U, rotate_matrix
 
 from impurityModel_interface import archive, solve
 
+# Several tests call ``solve``, which redirects sys.stdout; see ``conftest.restore_stdout``.
+pytestmark = pytest.mark.usefixtures("restore_stdout")
+
 L = 2
 N = 2 * (2 * L + 1)
 N_IW = 4
-
-
-@pytest.fixture(autouse=True)
-def restore_stdout():
-    saved = sys.stdout
-    yield
-    if sys.stdout is not saved:
-        try:
-            sys.stdout.close()
-        except Exception:
-            pass
-    sys.stdout = saved
 
 
 def _quadrupole_u4():

@@ -180,8 +180,9 @@ def write_problem(
 
     ``line`` is the parsed :class:`~impurityModel_interface.solver_line.SolverLine` (with the
     temperature on its basis options), ``layout`` the ``(impurity, valence, conduction)`` orbital
-    indices, ``operators`` the model's :class:`LocalOperators` (solver basis) or ``None``.  Next to the solver's own record this stamps the fit options, the bath size, the
-    ``corr_to_solver`` rotation (so the archive is self-contained) and the versions that made it.
+    indices, ``operators`` the model's :class:`LocalOperators` (solver basis) or ``None``.  Next to
+    the solver's own record this stamps the fit options, the bath size, the ``corr_to_solver``
+    rotation (so the archive is self-contained) and the versions that made it.
     ``corr_to_solver = fit_rotation @ ed_rotation``: RSPt's basis -> fitting basis -> ED basis; the
     two factors are stored too when given.
     """

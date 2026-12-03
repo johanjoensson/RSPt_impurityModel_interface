@@ -8,12 +8,14 @@ import numpy as np
 import pytest
 
 pytest.importorskip("mpi4py")
-from fake_cluster import cluster  # noqa: E402
-from test_symm_prec_solve_wiring import N_IW, _install_spies, restore_stdout  # noqa: E402,F401
+from fake_cluster import cluster
+from impurityModel import api
+from mpi4py import MPI
+from test_symm_prec_solve_wiring import N_IW, _install_spies
 
-from impurityModel_interface import problem as problem_module  # noqa: E402
-from impurityModel_interface import solve  # noqa: E402
-from impurityModel_interface.cluster import ClusterCall, Shells  # noqa: E402
+from impurityModel_interface import problem as problem_module
+from impurityModel_interface import solve
+from impurityModel_interface.cluster import ClusterCall, Shells
 
 N = 8  # s: 2 spin-orbitals, p: 6
 N_W = 200
@@ -184,8 +186,6 @@ def test_a_real_solve_keeps_the_core_shell_full_and_uncoupled(shared_tmp_path, m
 
 
 def test_the_spectra_task_names_the_valence_and_core_shell(shared_tmp_path, monkeypatch, restore_stdout):
-    import impurityModel.api as api
-
     seen = {}
 
     def calc_spectroscopy(model, requests, basis, solver=None, **kwargs):
@@ -201,8 +201,6 @@ def test_the_spectra_task_names_the_valence_and_core_shell(shared_tmp_path, monk
     f["ctx%task"] = "spectra "
     assert _run(shared_tmp_path, monkeypatch, f) == 0
     assert seen["valence"] == 0 and seen["core"] == 1 and seen["requests"] == ["xas"]
-    from mpi4py import MPI
-
     assert saved == (["spectra-Ni-3d.h5"] if MPI.COMM_WORLD.rank == 0 else [])
 
 

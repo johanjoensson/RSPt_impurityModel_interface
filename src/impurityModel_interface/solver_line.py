@@ -64,7 +64,9 @@ def parse_solver_line(solver_line):
     # them back because the interaction couples them.
     basis_kwargs["interaction_merges_blocks"] = not fit.symm_prec > DEFAULT_SYMM_PREC
     nominal_occ = sum(per_shell)
-    basis = BasisOptions(nominal_occ=dict(enumerate(per_shell)) if len(per_shell) > 1 else {0: nominal_occ}, **basis_kwargs)
+    basis = BasisOptions(
+        nominal_occ=dict(enumerate(per_shell)) if len(per_shell) > 1 else {0: nominal_occ}, **basis_kwargs
+    )
     try:
         solver = SolverOptions(**solver_kwargs)
     except ValueError as error:

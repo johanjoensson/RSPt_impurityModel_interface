@@ -10,7 +10,6 @@ The arrays are RSPt's own memory (see :mod:`entry`): ``u4``, ``hyb`` and the fou
 :class:`Outputs` are views, everything else is a copy RSPt never reads back.
 """
 
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -50,7 +49,9 @@ class Shells:
         if nspmat is None:
             nspmat = inferred
         elif nspmat != inferred:
-            raise RuntimeError(f"RSPt sent nspmat={nspmat}, but the shapes (n_orb={n_orb}, n_rot_cols={n_rot_cols}) say {inferred}.")
+            raise RuntimeError(
+                f"RSPt sent nspmat={nspmat}, but the shapes (n_orb={n_orb}, n_rot_cols={n_rot_cols}) say {inferred}."
+            )
         pre = (0, n_orb_full) if preoffset is None else tuple(int(x) for x in preoffset)
         off = (0, n_orb) if offset is None else tuple(int(x) for x in offset)
         cls._check_boundaries("preoffset", pre, n_orb_full)
@@ -61,7 +62,8 @@ class Shells:
             if width % nspmat or (width // nspmat) % 2 == 0:
                 if preoffset is not None:
                     raise RuntimeError(
-                        f"preoffset block {a} is {width} columns wide; with nspmat={nspmat} that is not a shell of 2l+1 orbitals."
+                        f"preoffset block {a} is {width} columns wide; with nspmat={nspmat} "
+                        "that is not a shell of 2l+1 orbitals."
                     )
                 # No layout was sent: the single block is whatever the call carries, not necessarily a shell.
                 shell_ls = []
@@ -69,7 +71,9 @@ class Shells:
             shell_ls.append((width // nspmat - 1) // 2)
         for s in range(len(off) - 1 if offset is not None else 0):
             if (off[s + 1] - off[s]) % 2:
-                raise RuntimeError(f"offset segment {s} is {off[s + 1] - off[s]} spin-orbitals wide; expected an even number.")
+                raise RuntimeError(
+                    f"offset segment {s} is {off[s + 1] - off[s]} spin-orbitals wide; expected an even number."
+                )
         return cls(nspmat=nspmat, preoffset=pre, offset=off, shell_ls=tuple(shell_ls))
 
     @staticmethod
@@ -212,7 +216,9 @@ class ClusterCall:
         h_dft[np.diag_indices(n_orb)] -= fields["ctx%green_mu"]
 
         task = fields.get("ctx%task")
-        task = ("dc" if int(fields["ctx%dc_flag"]) == 1 else "selfenergy") if task is None else str(task).strip().lower()
+        task = (
+            ("dc" if int(fields["ctx%dc_flag"]) == 1 else "selfenergy") if task is None else str(task).strip().lower()
+        )
 
         harm2corr = fields["harm2corr"]
         shells = Shells.from_layout(

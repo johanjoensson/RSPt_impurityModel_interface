@@ -21,7 +21,6 @@ if "OMP_NUM_THREADS" not in environ:
     print("OMP_NUM_THREADS will be set to 1 from now on!.", file=sys.stderr)
     environ["OMP_NUM_THREADS"] = "1"
 
-import numpy as np  # noqa: E402
 
 try:
     from run_impurityModel import ffi
@@ -106,7 +105,8 @@ def _run_impmod_ed(rspt_fields, n_fields, abi_version):
         )
     if ffi.sizeof("impmod_field") != FIELD_SIZE:
         raise RuntimeError(
-            f"impmod_field is {ffi.sizeof('impmod_field')} bytes in this library, RSPt builds {FIELD_SIZE}-byte records."
+            f"impmod_field is {ffi.sizeof('impmod_field')} bytes in this library, "
+            f"RSPt builds {FIELD_SIZE}-byte records."
         )
     fields = RsptFields(ffi, rspt_fields, n_fields)
     return solve(ClusterCall.from_fields(fields))

@@ -8,20 +8,22 @@ import numpy as np
 import pytest
 
 pytest.importorskip("mpi4py")
-from fake_cluster import cluster  # noqa: E402
-from mpi4py import MPI  # noqa: E402
-from test_symm_prec_solve_wiring import (  # noqa: E402,F401
+from fake_cluster import cluster
+from impurityModel.api import LocalOperators
+from mpi4py import MPI
+from test_symm_prec_solve_wiring import (
     _hermitian,
     _install_spies,
     _problem,
     _solve,
     _unitary,
-    restore_stdout,
 )
 
-from impurityModel.api import LocalOperators  # noqa: E402
-from impurityModel_interface import problem as problem_module  # noqa: E402
-from impurityModel_interface.cluster import ClusterCall  # noqa: E402
+from impurityModel_interface import problem as problem_module
+from impurityModel_interface.cluster import ClusterCall
+
+# Several tests call ``solve``, which redirects sys.stdout; see ``conftest.restore_stdout``.
+pytestmark = pytest.mark.usefixtures("restore_stdout")
 
 
 def test_field_names_map_to_operator_names():

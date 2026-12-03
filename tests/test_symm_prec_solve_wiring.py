@@ -6,34 +6,23 @@ double-counting search are told whether the fit neglected anything.
 the archive are real.
 """
 
-import sys
-
 import h5py as h5
 import numpy as np
 import pytest
 from scipy.sparse.csgraph import connected_components
 
 pytest.importorskip("mpi4py")
+from fake_cluster import call_from_arrays
 from rspt2spectra.utils import rotate_matrix
 
-from fake_cluster import call_from_arrays
+from impurityModel_interface import double_counting, solve
+from impurityModel_interface import problem as problem_module
 
-from impurityModel_interface import double_counting, problem as problem_module, solve
+# Several tests call ``solve``, which redirects sys.stdout; see ``conftest.restore_stdout``.
+pytestmark = pytest.mark.usefixtures("restore_stdout")
 
 N = 5
 N_IW = 4
-
-
-@pytest.fixture(autouse=True)
-def restore_stdout():
-    saved = sys.stdout
-    yield
-    if sys.stdout is not saved:
-        try:
-            sys.stdout.close()
-        except Exception:
-            pass
-    sys.stdout = saved
 
 
 def _problem(coupling, unitary=None, weak=True, connect_last=False):

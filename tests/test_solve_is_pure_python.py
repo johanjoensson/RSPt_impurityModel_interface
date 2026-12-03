@@ -9,35 +9,18 @@ What this pins is the seam itself: ``solve`` accepts ``str`` and ``numpy`` and g
 enough in to enforce its own preconditions.
 """
 
-import sys
-
 import numpy as np
 import pytest
 
 pytest.importorskip("mpi4py")
-from mpi4py import MPI  # noqa: F401
-
 from fake_cluster import call_from_arrays
+from mpi4py import MPI  # noqa: F401
 
 from impurityModel_interface import solve
 
 N_ORB = 4
 N_IW = 6
 N_W = 8
-
-
-@pytest.fixture
-def restore_stdout():
-    """``solve`` redirects sys.stdout and only restores it on the paths it completes.
-
-    In production ``entry.run_impmod_cluster`` is the net for the rest (see
-    ``test_entry_point_returns_failure``). A test calling ``solve`` directly is its own net.
-    """
-    saved = sys.stdout
-    yield
-    if sys.stdout is not saved:
-        sys.stdout.close()
-        sys.stdout = saved
 
 
 def _arrays():

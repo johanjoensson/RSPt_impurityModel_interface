@@ -7,7 +7,6 @@
 from dataclasses import dataclass, replace
 
 import numpy as np
-from impurityModel.ed.observables import shell_index_of_orbitals
 from impurityModel.api import (
     CapLedger,
     ImpurityModel,
@@ -17,11 +16,12 @@ from impurityModel.api import (
     save_Greens_function,
     site_frames,
 )
+from impurityModel.ed.observables import shell_index_of_orbitals
 from rspt2spectra.block_structure import project_to_blocks
 from rspt2spectra.h0 import bath_hybridization, fit_window
 from rspt2spectra.hyb_fit import hybridization_weight
-from rspt2spectra.weight_functions import weight_functions
 from rspt2spectra.utils import rotate_4index_U, rotate_Greens_function, rotate_matrix
+from rspt2spectra.weight_functions import weight_functions
 
 from . import archive
 from .h0_fit import fit_h0
@@ -199,9 +199,7 @@ def _check_shells(call, line):
     counts, index = found
     for a, (n0, n_a) in enumerate(zip(per_shell, counts)):
         if not 0 <= n0 <= n_a:
-            raise RuntimeError(
-                f"Nominal occupation {n0} of shell {a} (l={shell_ls[a]}) is out of bounds [0, {n_a}]."
-            )
+            raise RuntimeError(f"Nominal occupation {n0} of shell {a} (l={shell_ls[a]}) is out of bounds [0, {n_a}].")
     return counts, index
 
 

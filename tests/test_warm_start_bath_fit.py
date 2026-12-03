@@ -51,7 +51,9 @@ def _fit(path, s, **options):
 def _fit_group(path, it):
     with h5.File(path, "r") as f:
         g = f[f"{LABEL} {it}/Bath fit"]
-        return {key: g.attrs[key] for key in ("warm start", "cost held", "cost refined", "cost warm", "cost global")}, int(f.attrs["last iteration"])
+        return {
+            key: g.attrs[key] for key in ("warm start", "cost held", "cost refined", "cost warm", "cost global")
+        }, int(f.attrs["last iteration"])
 
 
 def test_first_iteration_is_cold_and_the_next_is_warm(shared_tmp_path):

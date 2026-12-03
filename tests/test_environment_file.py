@@ -14,7 +14,7 @@ from impurityModel.api import find_environment_file
 
 from impurityModel_interface import entry
 
-KNOB = "GF_BICGSTAB_ATOL"
+KNOB = "DC_GAP_LEVER_MIN"
 
 INPUT_FILE = f"""
 [format]

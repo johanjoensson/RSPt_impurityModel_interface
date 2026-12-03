@@ -41,6 +41,14 @@ testpaths = ["tests"]
 # Test the source tree, never a stale copy installed in site-packages.
 pythonpath = ["src"]
 
+[tool.mypy]
+python_version = "3.11"
+
+[[tool.mypy.overrides]]
+# No stubs / py.typed upstream. ``run_impurityModel`` is the CFFI module built at install time.
+module = ["cffi", "h5py", "h5py.*", "rspt2spectra", "rspt2spectra.*", "run_impurityModel", "scipy", "scipy.*"]
+ignore_missing_imports = true
+
 [tool.ruff]
 line-length = 120
 

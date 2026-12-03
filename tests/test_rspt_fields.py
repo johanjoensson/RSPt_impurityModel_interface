@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 
 pytest.importorskip("cffi")
-from rspt_table import build_table, make_ffi  # noqa: E402
+from rspt_table import build_table, make_ffi
 
-from impurityModel_interface.rspt_fields import RsptFields  # noqa: E402
+from impurityModel_interface.rspt_fields import RsptFields
 
 
 @pytest.fixture
@@ -50,7 +50,9 @@ def test_scalars_and_strings(ffi):
 
 @pytest.mark.parametrize("truth", [1, -1])  # gfortran and ifx encode .true. differently
 def test_logicals_are_truth_not_a_particular_integer(ffi, truth):
-    table, n, keep = build_table(ffi, {"flag": np.array(0, dtype=np.int32), "mask": np.zeros(3, dtype=np.int32)}, logical=("flag", "mask"))
+    table, n, keep = build_table(
+        ffi, {"flag": np.array(0, dtype=np.int32), "mask": np.zeros(3, dtype=np.int32)}, logical=("flag", "mask")
+    )
     keep["buffers"]["flag"][0:4] = np.int32(truth).tobytes()
     keep["buffers"]["mask"][4:8] = np.int32(truth).tobytes()
     fields = RsptFields(ffi, table, n)
