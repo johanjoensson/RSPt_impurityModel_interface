@@ -2,7 +2,9 @@
 
 The fit itself (basis, partition, bath, geometry) is rspt2spectra's.  What is the wrapper's is the
 reuse across the two calls RSPt makes per iteration -- the DC search and the self-energy solve must
-run on the *same* bath fit -- and the seed for the next iteration's warm start.
+run on the *same* bath fit -- and the seed for the next iteration's warm start.  Both come from the
+fit kept in RSPt's ``solver_wisdom`` (:mod:`impurityModel_interface.wisdom`); the archive only
+records each new fit.
 """
 
 from dataclasses import dataclass
@@ -16,6 +18,7 @@ from rspt2spectra.utils import count_u_terms, rotate_4index_U, rotate_matrix
 
 from . import archive
 from .mpi import on_root
+from .wisdom import BathRecord, WisdomStore
 
 
 @dataclass
@@ -44,6 +47,10 @@ class FittedH0:
     solver_blocks: list | None = None
     #: What :func:`rspt2spectra.ed_basis.choose_ed_basis` reported (empty for ``ed_basis fit``).
     ed_info: dict | None = None
+    #: :func:`rspt2spectra.h0.bath_fit_fingerprint` of the fit's input: equal keys, identical fits.
+    fit_key: str | None = None
+    #: Whether the fit was taken from ``solver_wisdom`` rather than made by this call.
+    reused: bool = False
 
 
 def fit_h0(
@@ -59,6 +66,7 @@ def fit_h0(
     label,
     filename,
     verbose,
+    wisdom=None,
     extra_verbose=False,
     comm=None,
 ):
@@ -76,10 +84,15 @@ def fit_h0(
         The Coulomb tensor and the map to spherical harmonics, which steer the choice of fitting
         basis (``options.u_densify``).
     label, filename : str
-        Cluster label and the archive the stored fit is read from and written to.
+        Cluster label and the archive a new fit is recorded in.
+    wisdom : WisdomStore, optional
+        The state kept between calls: the fit is reused from it when its input is identical, the
+        warm start reads its energies, and a new fit is kept in it.  Without one every fit is cold.
     """
     rank = 0 if comm is None else comm.rank
     label = label.strip()
+    if wisdom is None:
+        wisdom = WisdomStore(None, comm)
     # Every rank fits in rank 0's window and rank 0's basis and partition.
     x_lim = on_root(comm, lambda: fit_window(w, hyb, not options.fit_unocc))
     fit_basis = prepare_hyb_fit(
@@ -99,31 +112,28 @@ def fit_h0(
     # Everything the stored fit depends on: the hybridization and basis, and nBaths, mesh, gamma, weight.
     fit_key = bath_fit_fingerprint(fit_basis, w, eim, n_baths, options)
 
-    # RSPt calls run_impmod_ed twice per CSC iteration (the DC search, then the self-energy); each
-    # call runs this fit.  If the two did not use the same bath fit, the DC would have been
-    # determined on a different model than the one it is applied to.
-    def look_up():
-        stored, _found, iteration = archive.load_stored_fit(filename, label, fit_key, block_structure)
-        where = "iteration ?" if iteration is None else f"iteration {iteration}"
-        if stored is not None:
+    # RSPt calls run_impmod_cluster twice per CSC iteration (the DC search, then the self-energy);
+    # each call runs this fit.  If the two did not use the same bath fit, the DC would have been
+    # determined on a different model than the one it is applied to.  Every rank holds rank 0's
+    # state, so every rank takes the same branch.
+    stored_fit = wisdom.state.bath_fit(fit_key, block_structure)
+    if rank == 0:
+        if stored_fit is not None:
             print("Reading stored bath energies and hopping parameters")
             print(
-                f"Bath fit REUSED for {label!r} {where} (hybridization fingerprint matches): the DC search and "
-                "the selfenergy solve share the identical bath model.",
+                f"Bath fit REUSED for {label!r} from solver_wisdom (hybridization fingerprint matches): the DC "
+                "search and the selfenergy solve share the identical bath model.",
                 flush=True,
             )
         else:
-            print(f"Bath fit computed for {label!r} {where} (no fit stored yet this iteration).", flush=True)
-        return stored
-
-    stored_fit = on_root(comm, look_up)
+            print(f"Bath fit computed for {label!r} (solver_wisdom holds no fit of this input).", flush=True)
 
     # Seed a new fit with the latest stored bath energies: frozen (hoppings re-solved only) or
     # warm-started (held unless a refinement or global search beats it by warm_tol).  Gated on the fit being new,
     # not on a flag only rank 0 knows, so every rank takes the same branch into the collective fit.
     previous_energies = None
     if (options.freeze_bath_energies or options.warm_start) and stored_fit is None:
-        previous_energies = on_root(comm, lambda: archive.previous_bath_energies(filename, label, block_structure))
+        previous_energies = wisdom.state.bath_energies(block_structure, rank=rank)
         if rank == 0:
             mode = "freeze_bath_energies is set" if options.freeze_bath_energies else "Warm start"
             if previous_energies is None:
@@ -146,6 +156,14 @@ def fit_h0(
     )
     if stored_fit is None:
         on_root(comm, lambda: archive.store_bath_fit(filename, label, fit_key, block_structure, bath_fit))
+        wisdom.state.bath = BathRecord(
+            key=fit_key,
+            blocks=repr(block_structure),
+            ebs_star=list(bath_fit.ebs_star),
+            vs_star=list(bath_fit.vs_star),
+            shifts=list(bath_fit.shifts),
+        )
+        wisdom.save()
 
     # rspt2spectra turns the flattened star fit into the requested geometry and assembles h0,
     # including the star reference that classifies bath states as valence/conduction.
@@ -197,6 +215,8 @@ def fit_h0(
         solver_rotation=solver_rotation,
         solver_blocks=solver_blocks,
         ed_info=ed_info,
+        fit_key=fit_key,
+        reused=stored_fit is not None,
     )
 
 

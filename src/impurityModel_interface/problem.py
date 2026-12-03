@@ -1,7 +1,9 @@
 """The problem both kinds of call share: RSPt's data rotated into the fitting basis, the fitted h0, the solver model.
 
 :func:`prepare_problem` is the one place the bath is fitted; :class:`Problem` carries the result to
-:func:`solve.run_double_counting` / :func:`solve.run_selfenergy` and to the archive.
+:func:`solve.run_double_counting` / :func:`solve.run_selfenergy` and to the archive.  What one call
+hands to the next (the fit, the double-counting sector and cap) travels in RSPt's ``solver_wisdom``
+(:mod:`impurityModel_interface.wisdom`).
 """
 
 from dataclasses import dataclass, replace
@@ -26,6 +28,7 @@ from rspt2spectra.weight_functions import weight_functions
 from . import archive
 from .h0_fit import fit_h0
 from .solver_line import format_settings_header, with_temperature
+from .wisdom import WisdomStore
 
 
 @dataclass
@@ -60,6 +63,8 @@ class Problem:
     hybridizing: frozenset = frozenset()
     #: Number of shells RSPt sent.
     n_shells: int = 1
+    #: The state handed between calls (RSPt's ``solver_wisdom``).
+    wisdom: WisdomStore | None = None
 
     def to_rspt(self, matrix):
         """A matrix of the fitting basis in RSPt's correlated basis."""
@@ -203,9 +208,10 @@ def _check_shells(call, line):
     return counts, index
 
 
-def prepare_problem(call, line, comm):
+def prepare_problem(call, line, comm, wisdom=None):
     """Fit h0 and build the solver model for ``call`` (already synchronised and parsed into ``line``).
 
+    ``wisdom`` is the :class:`WisdomStore` over the call's ``solver_wisdom`` (built here when not given).
     Prints the settings header, fits the bath (or reuses this iteration's fit), rotates everything
     into the fitting basis -- the basis the solver then works in; the fit chooses it from the data
     as RSPt sends it -- and returns the problem there.
@@ -217,6 +223,8 @@ def prepare_problem(call, line, comm):
     n_orb = h_dft.shape[0]
     filename = archive.FILENAME
     label = call.label.strip()
+    if wisdom is None:
+        wisdom = WisdomStore(call.wisdom, comm)
     # For python, it makes more sense to put the frequency index first, instead of last
     hyb = np.moveaxis(call.hyb, -1, 0)
     line = with_temperature(line, tau)
@@ -243,24 +251,6 @@ def prepare_problem(call, line, comm):
                     + (", charge is not moved onto it" if movable is not None and a not in movable else "")
                 )
 
-    cap_ledger = CapLedger()
-    if not is_dc:
-        # The cap the DC search of this iteration solved at bounds this solve's auto cap.
-        cap_ledger = CapLedger(ceiling=archive.double_counting_cap(filename, label, comm))
-        # Seed the ground-state search with the charge sector the double-counting search settled
-        # on for this same iteration.  The DC is only meaningful if this solve lands on the state
-        # it was measured against, and the sector walk is a discrete choice that a small change in
-        # the incoming hybridization can flip.  The walk still runs and can still move.
-        dc_sector = archive.double_counting_sector(filename, label, comm)
-        if dc_sector is not None and dc_sector != sum(nominal_occ.values()):
-            if rank == 0:
-                print(
-                    f"Seeding the ground-state search at the double-counting search's sector "
-                    f"{dc_sector} (nominal {sum(nominal_occ.values())})."
-                )
-            nominal_occ = split_total_over_groups(dc_sector, nominal_occ, movable=movable)
-            basis = replace(basis, nominal_occ=nominal_occ)
-
     if abs(w[1] - w[0]) > eim / 2 and rank == 0:
         print(
             "WARNING: Your real frequency mesh is rather coarse. Recommended dE <= eim/5, "
@@ -284,10 +274,30 @@ def prepare_problem(call, line, comm):
         rot_to_spherical=corr_to_spherical,
         label=label,
         filename=filename,
+        wisdom=wisdom,
         verbose=(verbosity >= 1 or is_dc),
         extra_verbose=(verbosity >= 2),
         comm=comm,
     )
+    cap_ledger = CapLedger()
+    if not is_dc and fitted.reused and wisdom.state.same_fit_as_dc(fitted.fit_key):
+        # The double-counting search of this iteration ran on this very fit (RSPt's previous call;
+        # a refit of the same input could land elsewhere, so only a reused fit counts).
+        # The cap it solved at bounds this solve's auto cap.
+        cap_ledger = CapLedger(ceiling=wisdom.state.dc_cap)
+        # Seed the ground-state search with the charge sector it settled on.  The DC is only
+        # meaningful if this solve lands on the state it was measured against, and the sector walk
+        # is a discrete choice that a small change in the incoming hybridization can flip.  The walk
+        # still runs and can still move.
+        dc_sector = wisdom.state.dc_sector
+        if dc_sector is not None and dc_sector != sum(nominal_occ.values()):
+            if rank == 0:
+                print(
+                    f"Seeding the ground-state search at the double-counting search's sector "
+                    f"{dc_sector} (nominal {sum(nominal_occ.values())})."
+                )
+            nominal_occ = split_total_over_groups(dc_sector, nominal_occ, movable=movable)
+            basis = replace(basis, nominal_occ=nominal_occ)
     if orbital_shell is not None and line.n_baths > 0 and rank == 0:
         # The shell rule above and the fit's block rule compare against different references (the
         # strongest shell, the strongest block); say so when they disagree.
@@ -389,6 +399,7 @@ def prepare_problem(call, line, comm):
         rot_to_spherical=rot_to_spherical,
         hybridizing=frozenset(hybridizing) if orbital_shell is not None else frozenset({0}),
         n_shells=max(len(shell_ls), 1),
+        wisdom=wisdom,
     )
 
 

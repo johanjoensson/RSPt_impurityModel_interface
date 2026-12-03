@@ -69,6 +69,7 @@ def _solve(
     sig_dc=None,
     corr_to_spherical=None,
     operators=None,
+    wisdom=None,
 ):
     monkeypatch.chdir(shared_tmp_path)
     H, hyb, w, eim = problem
@@ -96,6 +97,7 @@ def _solve(
         tau=0.01,
         verbosity=0,
         operators=operators,
+        wisdom=wisdom,
         **arrays,
     )
     status = solve.solve(call)
@@ -218,9 +220,17 @@ def test_damped_double_counting_is_added_in_one_basis(shared_tmp_path, monkeypat
     ``D1 + alpha (D2 - D1)``."""
     d1, d2 = _hermitian(11), _hermitian(12)
     _install_spies(monkeypatch, dc_in_corr=[d1, d2])
-    first = _solve(shared_tmp_path, monkeypatch, "3 3", _problem(0.3, _unitary(21), connect_last=True), dc_flag=1)
+    # RSPt's solver_wisdom, kept between the two calls: the previous answer travels in it.
+    wisdom = np.zeros((N, N, 16), order="F", dtype=complex)
+    first = _solve(
+        shared_tmp_path, monkeypatch, "3 3", _problem(0.3, _unitary(21), connect_last=True), dc_flag=1, wisdom=wisdom
+    )
     np.testing.assert_allclose(first["sig_dc"], d1, atol=1e-10)
-    second = _solve(shared_tmp_path, monkeypatch, "3 3", _problem(0.3, _unitary(22), connect_last=True), dc_flag=1)
+    # As Hubbard I: the answer is left in RSPt's slice, where its next seed is scaled from.
+    np.testing.assert_allclose(wisdom[:, :, -1], first["sig_dc"])
+    second = _solve(
+        shared_tmp_path, monkeypatch, "3 3", _problem(0.3, _unitary(22), connect_last=True), dc_flag=1, wisdom=wisdom
+    )
     with h5.File(shared_tmp_path / "impurityModel_data.h5", "r") as f:
         c1, c2 = (np.asarray(f[f"t {it}/corr_to_solver"]) for it in (1, 2))
     assert np.abs(c1 - c2).max() > 1e-2, "the two iterations must fit in different bases"

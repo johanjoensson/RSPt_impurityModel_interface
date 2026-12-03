@@ -1,137 +1,78 @@
 """The double-counting damping anchor must be *our* previous answer.
 
-RSPt does not carry impurityModel's double counting between CSC iterations: it zeroes
-``sig_dc`` at the top of every ``double_counting`` call (``green_double_counting.F90:73``) and
-refills it with its own FLL/AMF potential, and our answer is never written back into
-``solver_wisdom``. Damping toward the incoming ``sig_dc`` therefore returned
-``alocal + alpha*mu`` -- a double counting that does not satisfy the criterion the search just
-converged -- on every iteration.
+RSPt does not carry impurityModel's double counting between CSC iterations. It zeroes ``sig_dc`` at
+the top of every ``double_counting`` call (``green_double_counting.F90:73``) and refills it with its
+own FLL/AMF potential, scaled to the trace of the last slice of ``solver_wisdom``. Damping toward the
+incoming ``sig_dc`` therefore returned a double counting that does not satisfy the criterion the
+search just converged.
 
-``_previous_damped_dc`` closes that by reading the last answer back out of the HDF5 archive.
+The anchor is the answer kept in ``solver_wisdom`` by :class:`WisdomStore`, in RSPt's basis, and
+rotated into the current solver basis when read. The sector and cap the search settled on are handed
+to the self-energy call of the same fit.
 """
 
 import numpy as np
 import pytest
 
-pytest.importorskip("mpi4py")
-pytest.importorskip("h5py")
-import h5py as h5
-from mpi4py import MPI  # noqa: F401
-
-from impurityModel_interface.archive import (
-    double_counting_cap as _double_counting_cap,
-)
-from impurityModel_interface.archive import (
-    double_counting_sector as _double_counting_sector,
-)
-from impurityModel_interface.archive import (
-    previous_damped_dc as _previous_damped_dc,
-)
-from impurityModel_interface.archive import write_dataset as h5_write_dataset
 from impurityModel_interface.solve import split_total_over_groups as _split_total_over_groups
-
-LABEL = "Ni 1"
-
-
-def _archive(path, iterations):
-    """Write ``{iteration: dc_matrix_or_None}`` into a fresh archive at ``path``."""
-    with h5.File(path, "w") as f:
-        f.attrs["last iteration"] = max(iterations) + 1
-        for it, dc in iterations.items():
-            group = f.create_group(f"{LABEL} {it}")
-            if dc is not None:
-                h5_write_dataset(group, "DC damped", dc)
+from impurityModel_interface.wisdom import BathRecord, WisdomState
 
 
-def test_returns_none_without_an_archive(tmp_path):
+def _unitary(n, seed=1):
+    rng = np.random.default_rng(seed)
+    q, _ = np.linalg.qr(rng.normal(size=(n, n)) + 1j * rng.normal(size=(n, n)))
+    return q
+
+
+def test_returns_none_without_a_previous_answer():
     """First call of a fresh run: nothing to damp against, so the caller returns the
     converged value undamped rather than mixing it with RSPt's unrelated guess."""
-    assert _previous_damped_dc(tmp_path / "missing.h5", LABEL, None) is None
+    assert WisdomState().previous_dc(np.eye(2)) is None
 
 
-def test_returns_none_on_the_first_iteration(tmp_path):
-    path = tmp_path / "archive.h5"
-    with h5.File(path, "w") as f:
-        f.attrs["last iteration"] = 1
-    assert _previous_damped_dc(path, LABEL, None) is None
+def test_the_previous_answer_is_rotated_into_the_current_solver_basis():
+    """Kept in RSPt's basis, read in whatever solver basis this iteration's fit chose."""
+    dc_solver_prev = np.diag([24.1, 23.7, 22.0]).astype(complex)
+    c_prev, c_now = _unitary(3, 1), _unitary(3, 2)
+    state = WisdomState(dc=c_prev @ dc_solver_prev @ c_prev.conj().T)
+
+    expected = c_now.conj().T @ c_prev @ dc_solver_prev @ c_prev.conj().T @ c_now
+    np.testing.assert_allclose(state.previous_dc(c_now), expected, atol=1e-12)
+    # The same basis gives the same matrix back.
+    np.testing.assert_allclose(state.previous_dc(c_prev), dc_solver_prev, atol=1e-12)
 
 
-def test_returns_the_previous_iterations_answer(tmp_path):
-    path = tmp_path / "archive.h5"
-    dc_prev = np.diag([24.1, 24.1]).astype(complex)
-    _archive(path, {1: np.diag([23.0, 23.0]).astype(complex), 2: dc_prev})
-
-    np.testing.assert_allclose(_previous_damped_dc(path, LABEL, None), dc_prev)
+def test_a_previous_answer_of_another_size_is_not_used(capsys):
+    state = WisdomState(dc=np.eye(4, dtype=complex))
+    assert state.previous_dc(np.eye(2)) is None
+    assert "not damped against" in capsys.readouterr().out
 
 
-def test_skips_an_iteration_that_recorded_no_dc(tmp_path):
-    """An iteration where the search was unreachable (or the DC pass never ran) writes no
-    ``DC damped``; the chain must reach past it instead of falling back to no damping."""
-    path = tmp_path / "archive.h5"
-    dc_older = np.diag([22.5, 22.5]).astype(complex)
-    _archive(path, {1: dc_older, 2: None, 3: None})
-
-    np.testing.assert_allclose(_previous_damped_dc(path, LABEL, None), dc_older)
-
-
-def test_ignores_other_clusters(tmp_path):
-    path = tmp_path / "archive.h5"
-    with h5.File(path, "w") as f:
-        f.attrs["last iteration"] = 3
-        h5_write_dataset(f.create_group("Fe 2 1"), "DC damped", np.diag([9.0, 9.0]).astype(complex))
-        h5_write_dataset(f.create_group(f"{LABEL} 2"), "DC damped", np.diag([24.1, 24.1]).astype(complex))
-
-    np.testing.assert_allclose(_previous_damped_dc(path, LABEL, None), np.diag([24.1, 24.1]))
-
-
-def test_damping_formula_reproduces_the_criterion_on_the_first_iteration(tmp_path):
+def test_damping_formula_reproduces_the_criterion_on_the_first_iteration():
     """The property the whole change exists for: with no previous answer, what RSPt receives
     is exactly what the criterion converged to."""
     dc_converged = np.diag([25.3, 25.3]).astype(complex)
-    previous = _previous_damped_dc(tmp_path / "none.h5", LABEL, None)
+    previous = WisdomState().previous_dc(np.eye(2))
 
     damped = dc_converged if previous is None else previous + 0.5 * (dc_converged - previous)
 
     np.testing.assert_allclose(damped, dc_converged)
 
 
-def test_no_sector_recorded_yields_none(tmp_path):
-    """A static DC scheme, an unreachable target, or a plain self-energy run records no sector;
-    the following solve then just uses RSPt's nominal, as before."""
-    path = tmp_path / "archive.h5"
-    with h5.File(path, "w") as f:
-        f.attrs["last iteration"] = 2
-        f.create_group(f"{LABEL} 2")
-    assert _double_counting_sector(path, LABEL, None) is None
+def test_the_sector_and_cap_belong_to_the_fit_they_were_found_on():
+    """The self-energy call uses the DC call's sector and cap only on the same bath fit: the one
+    that follows it in the same iteration, not a later iteration's."""
+    fit_a = BathRecord(key="fit A", blocks="b", ebs_star=[], vs_star=[], shifts=[])
+    state = WisdomState(bath=fit_a, dc_sector=9, dc_cap=222, dc_fit_key="fit A")
+    assert state.same_fit_as_dc("fit A")
+    assert not state.same_fit_as_dc("fit B")
+    assert not WisdomState().same_fit_as_dc("fit A")
 
 
-def test_the_sector_is_read_back_for_the_current_iteration(tmp_path):
-    """The DC pass and the self-energy pass share one iteration group, so the sector written by
-    the first is what the second reads -- not the previous iteration's."""
-    path = tmp_path / "archive.h5"
-    with h5.File(path, "w") as f:
-        f.attrs["last iteration"] = 3
-        f.create_group(f"{LABEL} 2").attrs["DC ground state sector"] = 7
-        f.create_group(f"{LABEL} 3").attrs["DC ground state sector"] = 9
-    assert _double_counting_sector(path, LABEL, None) == 9
-
-
-def test_the_dc_cap_is_read_back_for_the_current_iteration_only(tmp_path):
-    """P10: the DC pass records the auto cap it solved at; the self-energy pass of the *same* iteration
-    reads it as a ceiling. A previous iteration's cap, or none, yields ``None`` (no ceiling)."""
-    path = tmp_path / "archive.h5"
-    with h5.File(path, "w") as f:
-        f.attrs["last iteration"] = 3
-        f.create_group(f"{LABEL} 2").attrs["DC ground state cap"] = 111
-        f.create_group(f"{LABEL} 3")
-    assert _double_counting_cap(path, LABEL, None) is None
-    with h5.File(path, "a") as f:
-        f[f"{LABEL} 3"].attrs["DC ground state cap"] = 222
-    assert _double_counting_cap(path, LABEL, None) == 222
-
-
-def test_the_dc_cap_survives_a_missing_archive(tmp_path):
-    assert _double_counting_cap(tmp_path / "absent.h5", LABEL, None) is None
+def test_a_refit_does_not_inherit_the_sector_and_cap():
+    """The key fingerprints the fit's input; only a kept fit is the same model.  When the fit did not
+    fit into solver_wisdom the self-energy call refits, and the search's sector need not apply."""
+    assert not WisdomState(dc_sector=9, dc_cap=222, dc_fit_key="fit A").same_fit_as_dc("fit A")
 
 
 @pytest.mark.parametrize(

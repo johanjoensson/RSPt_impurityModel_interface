@@ -18,6 +18,7 @@ from impurityModel.api import (
     sigma_inf_dc,
 )
 from rspt2spectra.block_structure import project_to_blocks
+from rspt2spectra.utils import rotate_matrix
 
 from . import archive
 from .mpi import on_root
@@ -100,6 +101,8 @@ def run_double_counting(
     cap_ledger,
     filename,
     label,
+    wisdom,
+    fit_key,
 ):
     """Determine the double counting; return it in the solver basis, damped, or ``None`` on failure.
 
@@ -110,7 +113,9 @@ def run_double_counting(
     every rank reaches the handlers together.
 
     ``guess`` is RSPt's incoming DC in the solver basis; the converged answer is damped against the
-    previous iteration's answer from the archive, not against it (``doc/double_counting.md``).
+    previous answer kept in ``wisdom`` (a :class:`~impurityModel_interface.wisdom.WisdomStore`), not
+    against it (``doc/double_counting.md``).  The damped answer, the sector and the cap are kept there
+    for the next call, with ``fit_key``, the fingerprint of the bath fit they were found on.
     """
     rank = comm.rank
     try:
@@ -126,7 +131,7 @@ def run_double_counting(
             verbosity=verbosity,
             cap_ledger=cap_ledger,
         )
-        previous = archive.previous_damped_dc(filename, label, comm, corr_to_solver=corr_to_solver)
+        previous = wisdom.state.previous_dc(corr_to_solver, rank=rank)
         damped = converged if previous is None else previous + request.alpha * (converged - previous)
         # The solver neglected the couplings between blocks, so the double counting carries none.
         damped = project_to_blocks(damped, blocks)
@@ -145,6 +150,12 @@ def run_double_counting(
                 cap=cap_ledger.resolved,
             ),
         )
+        state = wisdom.state
+        state.dc = rotate_matrix(damped, np.conj(np.asarray(corr_to_solver).T))
+        state.dc_sector = None if sector is None else int(sector)
+        state.dc_cap = None if cap_ledger.resolved is None else int(cap_ledger.resolved)
+        state.dc_fit_key = fit_key
+        wisdom.save()
         # The criterion printed the DC it *converged*; RSPt receives it damped.  A second record, in
         # the same format and between the same delimiters, states what was applied.
         applied = {

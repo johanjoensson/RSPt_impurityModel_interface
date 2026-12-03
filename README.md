@@ -4,8 +4,9 @@ Interface for running impurityModel from RSPt
 ## Responsibilities
 This package is glue only: it marshals RSPt's Fortran arrays through CFFI
 (views, no copies), rotates between the correlated and CF bases, parses the
-solver line, keeps the HDF5 archive (including bath-fit reuse between the DC
-and Σ passes of one DMFT step) and drives MPI. The physics lives upstream:
+solver line, keeps its state between calls in RSPt's `solver_wisdom` (bath-fit
+reuse between the DC and Σ passes of one DMFT step, the warm start, the DC
+damping anchor), writes the HDF5 archive as a record, and drives MPI. The physics lives upstream:
 [rspt2spectra](https://github.com/johanjoensson/rspt2spectra) owns everything
 from the hybridization function to the non-interacting Hamiltonian h0 (block
 partitioning, bath fitting, bath geometries), and
@@ -30,7 +31,8 @@ come from `rspt2spectra.parse_fit_tokens`, the solver options from
 | `h0_fit.py` | Δ(ω) to h0 through rspt2spectra, with bath-fit reuse and warm start |
 | `solver_line.py`, `dc_line.py` | the two line grammars RSPt passes |
 | `double_counting.py` | DC criterion dispatch and damping |
-| `archive.py` | the only module that touches HDF5: iteration state and results |
+| `wisdom.py` | the state one call hands to the next (fit, DC, sector, cap), kept in RSPt's `solver_wisdom` and saved with `sig` |
+| `archive.py` | the only module that touches HDF5: a write-only record of each iteration's problem and results |
 | `mpi.py` | decide on rank 0, broadcast, re-raise everywhere |
 
 The rationale for the double-counting criteria is in `doc/double_counting.md`.

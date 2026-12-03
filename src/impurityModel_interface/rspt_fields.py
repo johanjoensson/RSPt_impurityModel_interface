@@ -25,8 +25,9 @@ FIELD_SIZE = 128
 KIND_COMPLEX, KIND_REAL, KIND_INTEGER, KIND_LOGICAL, KIND_CHARACTER = 1, 2, 3, 4, 5
 
 #: Fields RSPt reads back (or that the solve writes through on non-root ranks); every other view
-#: is read-only so a stray in-place operation cannot corrupt RSPt's cluster.
-WRITABLE = frozenset({"sig", "sig_real", "sig_static", "sig_dc", "ctx%u4", "ctx%hyb"})
+#: is read-only so a stray in-place operation cannot corrupt RSPt's cluster.  ``solver_wisdom`` is
+#: where the wrapper keeps its state between calls (:mod:`impurityModel_interface.wisdom`).
+WRITABLE = frozenset({"sig", "sig_real", "sig_static", "sig_dc", "ctx%u4", "ctx%hyb", "solver_wisdom"})
 
 _DTYPES = {
     (KIND_COMPLEX, 16): np.dtype(np.complex128),

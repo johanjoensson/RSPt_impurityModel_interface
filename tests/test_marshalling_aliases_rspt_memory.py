@@ -179,3 +179,37 @@ def test_a_wrong_abi_version_is_refused_before_anything_is_read(rspt_memory, mon
 
 def test_the_compiled_record_is_the_size_rspt_builds(rspt_memory):
     assert rspt_memory.sizeof("impmod_field") == entry.FIELD_SIZE == 128
+
+
+def test_the_state_kept_in_solver_wisdom_lands_in_rspt_memory(rspt_memory, monkeypatch):
+    """What reaches ``sig`` is RSPt's own ``solver_wisdom``: a copy would keep the state for nobody."""
+    from impurityModel_interface.wisdom import WisdomState, WisdomStore, decode  # noqa: PLC0415
+
+    n_wisdom = 4
+    seed = np.full((N_ORB, N_ORB), 7.0 + 0j)
+    wisdom = np.zeros((N_ORB, N_ORB, n_wisdom), complex)
+    wisdom[:, :, -1] = seed  # RSPt's DC seed
+    dc = np.diag(np.linspace(20.0, 21.0, N_ORB)).astype(complex)
+
+    def recorder(call):
+        assert call.wisdom is not None and not call.wisdom.flags.owndata
+        store = WisdomStore(call.wisdom)
+        store.state = WisdomState(dc=dc, dc_sector=5, dc_cap=99, dc_fit_key="k")
+        store.save()
+        return 0
+
+    status, keep = _invoke(rspt_memory, monkeypatch, recorder, cluster_arrays(solver_wisdom=wisdom))
+    assert status == 0
+    in_rspt = raw(rspt_memory, keep, "solver_wisdom").reshape(N_ORB, N_ORB, n_wisdom, order="F")
+    np.testing.assert_array_equal(in_rspt[:, :, -1], seed)
+    back = decode(in_rspt[:, :, :-1].reshape(-1, order="F").view(np.uint8))
+    assert back is not None and back.dc_sector == 5 and back.dc_fit_key == "k"
+    np.testing.assert_array_equal(back.dc, dc)
+
+    def seed_writer(call):
+        WisdomStore(call.wisdom).write_dc_seed(dc)
+        return 0
+
+    _, keep = _invoke(rspt_memory, monkeypatch, seed_writer, cluster_arrays(solver_wisdom=wisdom))
+    in_rspt = raw(rspt_memory, keep, "solver_wisdom").reshape(N_ORB, N_ORB, n_wisdom, order="F")
+    np.testing.assert_array_equal(in_rspt[:, :, -1], dc)

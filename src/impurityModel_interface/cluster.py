@@ -6,8 +6,8 @@ compute on the Fortran side lives here: the chemical potential shift of ``h_dft`
 harmonic-to-correlated rotation, the dipole from RSPt's observables, the stacked symmetry
 representations, and the orbital layout (:class:`Shells`) from ``offset`` / ``preoffset``.
 
-The arrays are RSPt's own memory (see :mod:`entry`): ``u4``, ``hyb`` and the four members of
-:class:`Outputs` are views, everything else is a copy RSPt never reads back.
+The arrays are RSPt's own memory (see :mod:`entry`): ``u4``, ``hyb``, ``wisdom`` and the four members
+of :class:`Outputs` are views, everything else is a copy RSPt never reads back.
 """
 
 from dataclasses import dataclass, field
@@ -180,6 +180,9 @@ class ClusterCall:
     shells: Shells
     out: Outputs
     operators: Optional[LocalOperators] = None
+    #: RSPt's ``solver_wisdom`` view, ``(n_orb, n_orb, nwisdom)``, where the wrapper keeps its state
+    #: between calls (:mod:`impurityModel_interface.wisdom`); ``None`` when RSPt sent none.
+    wisdom: Optional[np.ndarray] = None
     #: A malformed operator array, reported on every rank by :meth:`synchronise`.
     operator_error: Optional[str] = field(default=None, repr=False)
 
@@ -232,6 +235,16 @@ class ClusterCall:
         # RSPt's harm2corr is (n_orb_full, n_orb); the solver wants corr -> harmonic.
         corr_to_spherical = shells.corr_to_spherical(np.asfortranarray(harm2corr.conj().T), n_orb)
 
+        wisdom = fields.get("solver_wisdom")
+        if wisdom is not None and (wisdom.ndim != 3 or wisdom.shape[:2] != (n_orb, n_orb)):
+            # RSPt sizes it like sig; anything else is not ours to write into.  Run without state.
+            print(
+                f"WARNING: RSPt's solver_wisdom has shape {wisdom.shape}, expected ({n_orb}, {n_orb}, n); "
+                "it is not used, so nothing is carried over to the next call.",
+                flush=True,
+            )
+            wisdom = None
+
         try:
             operators, operator_error = _operators(fields, n_orb), None
         except ValueError as error:
@@ -255,6 +268,7 @@ class ClusterCall:
             out=Outputs(fields["sig"], fields["sig_real"], fields["sig_static"], fields["sig_dc"]),
             operators=operators,
             operator_error=operator_error,
+            wisdom=wisdom,
         )
 
     def synchronise(self, comm):

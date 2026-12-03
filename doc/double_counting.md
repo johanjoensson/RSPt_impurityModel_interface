@@ -32,11 +32,17 @@ On a cluster of several shells (several blocks in RSPt's `preoffset`), every cri
 * `alpha X` (default 0.5) — RSPt applies the returned DC verbatim, with no mixing of its own. An
   undamped full Newton step on a problem whose target (the charge density) moves each CSC iteration,
   combined with a search that can return a point at a charge-sector boundary, is a d8/d9
-  limit-cycle generator. The wrapper damps against **its own** previous answer stored in the archive
-  (`DC damped`): `DC_new = DC_prev + alpha (DC_converged - DC_prev)`, and `DC_new = DC_converged`
-  when there is none. It does not damp against the `sig_dc` RSPt hands in: RSPt rebuilds that from
-  its own FLL/AMF potential on every call and never stores our answer, so damping toward it returned
-  a DC that does not satisfy the criterion just converged.
+  limit-cycle generator. The wrapper damps against **its own** previous answer, kept in RSPt's
+  `solver_wisdom` (`impurityModel_interface/wisdom.py`) and so saved with `sig`:
+  `DC_new = DC_prev + alpha (DC_converged - DC_prev)`, and `DC_new = DC_converged` when there is
+  none (a fresh `sig`, or the RSPt debug keyword `Nowisdom`). It is kept in RSPt's correlated basis
+  and rotated into each iteration's solver basis. It does not damp against the `sig_dc` RSPt hands
+  in: RSPt rebuilds that from its own FLL/AMF potential on every call, so damping toward it returned
+  a DC that does not satisfy the criterion just converged. As the Hubbard I solver does, the answer
+  is also left in the last slice of `solver_wisdom`. RSPt scales its next FLL/AMF seed to the trace
+  `Tr(ρ DC)` of what that slice holds, so the incoming guess starts near the previous answer. The
+  damping still anchors to the kept answer, not to that guess. The archive records `DC damped` for
+  audit only.
 * `de2_min X` — the Epstein-Nesbet PT2 admission floor of the charge-sector CIPSI expansions
   (`gap`, `peak`). Unset, the solver's `GS_DE2_MIN` (1e-8) buys *parity* with the self-energy run,
   not accuracy: on `nio_5peeled` 1e-6 -> 1e-8 moves the gap centre 0.3 meV (about 2.7 meV in `mu`
@@ -65,6 +71,6 @@ A modifier that reports as set and does nothing is the failure mode these refusa
 ## Failure behaviour
 
 A search that cannot reach its target (`DoubleCountingUnreachable`) or fails in the solver leaves
-`sig_dc` as RSPt sent it, prints a banner, records `DC search unreachable` / `DC search failed` on the
+`sig_dc` as RSPt sent it (and RSPt's own seed in `solver_wisdom`'s last slice), prints a banner, records `DC search unreachable` / `DC search failed` on the
 iteration's archive group and returns 0, so a multi-hour CSC run carries on with the previous value.
 The search raises rank-synchronously, so every rank reaches the handler together.

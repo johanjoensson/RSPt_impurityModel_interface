@@ -134,7 +134,9 @@ def solve(call, comm=None):
 def run_double_counting(problem, call, request, comm):
     """The ``"dc"`` task: write the damped double counting into ``sig_dc`` (RSPt's basis).
 
-    A search that fails leaves ``sig_dc`` holding RSPt's incoming value and still returns 0; see
+    The answer is also left in the last slice of ``solver_wisdom``, where RSPt reads the scale of its
+    next seed from.  A search that fails leaves ``sig_dc`` holding RSPt's incoming value (and the slice
+    RSPt's seed) and still returns 0; see
     :func:`impurityModel_interface.double_counting.run_double_counting`.
     """
     damped = search_double_counting(
@@ -153,10 +155,14 @@ def run_double_counting(problem, call, request, comm):
         cap_ledger=problem.cap_ledger,
         filename=archive.FILENAME,
         label=call.label,
+        wisdom=problem.wisdom,
+        fit_key=problem.fitted.fit_key,
     )
     if damped is not None:
         # The double counting is calculated in the fitting basis, RSPt expects it in the corr basis.
         call.out.write_double_counting(problem.to_rspt(damped))
+        # As Hubbard I does: RSPt scales its next FLL/AMF seed to the trace of this answer.
+        problem.wisdom.write_dc_seed(call.out.sig_dc)
     comm.barrier()
     return 0
 

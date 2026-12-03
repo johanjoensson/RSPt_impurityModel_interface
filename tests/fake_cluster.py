@@ -61,6 +61,7 @@ def call_from_arrays(
     tau,
     verbosity=0,
     operators=None,
+    wisdom=None,
 ):
     """A :class:`ClusterCall` from the arrays the solver side sees (Fortran-ordered, ``hyb`` frequency last)."""
     n_orb = h_dft.shape[0]
@@ -83,4 +84,5 @@ def call_from_arrays(
         shells=shells,
         out=Outputs(sig, sig_real, sig_static, sig_dc),
         operators=operators,
+        wisdom=wisdom,
     )
