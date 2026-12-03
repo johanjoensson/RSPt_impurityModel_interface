@@ -172,6 +172,22 @@ def run_impmod_cluster(*args):
     """
     stdout_save = sys.stdout
     try:
+        # The solver runs on MPI_COMM_WORLD, the same communicator RSPt uses throughout; there
+        # is deliberately no communicator in the field table (impurityModel hard-codes the
+        # world communicator in places, so a sub-communicator would be honoured only partly
+        # and hang). mpi4py never initializes MPI here (rc.initialize = False above), so if it
+        # does not see MPI as initialized it is bound to a different libmpi than RSPt. Every
+        # rank would then think it is rank 0 of 1 -- refuse instead of solving N times over.
+        if not MPI.Is_initialized():
+            stream = sys.__stderr__ if sys.__stderr__ is not None else stdout_save
+            print(
+                "impurityModel: mpi4py does not see MPI as initialized, although RSPt initialized "
+                "it before calling. mpi4py is probably built against a different MPI library than "
+                "RSPt (check LD_LIBRARY_PATH and which libmpi mpi4py links). Returning -1 to RSPt.",
+                file=stream,
+                flush=True,
+            )
+            return -1
         comm = MPI.COMM_WORLD
         path = find_environment_file()
         knobs = load_environment(path, comm=comm) if path else {}

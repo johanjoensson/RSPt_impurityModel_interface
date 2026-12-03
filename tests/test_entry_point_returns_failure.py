@@ -97,6 +97,20 @@ def test_stdout_is_restored_when_the_solve_leaves_it_redirected(monkeypatch, tmp
     assert out_file.read_text().strip() == "partial output from a solve that is about to fail"
 
 
+def test_an_mpi4py_bound_to_another_libmpi_is_refused(monkeypatch, capfd):
+    """RSPt has initialized MPI before calling; if mpi4py cannot see that, it has the wrong libmpi.
+
+    Solving anyway would make every rank rank 0 of 1: N independent solves all writing the same
+    files. The entry point must return a failure without starting the solve.
+    """
+    calls = []
+    monkeypatch.setattr(entry.MPI, "Is_initialized", lambda: False)
+
+    assert _call(monkeypatch, lambda *args: calls.append(args) or 0) == -1
+    assert calls == [], "the solve must not start"
+    assert "different MPI library" in capfd.readouterr().err
+
+
 def test_a_failure_before_the_redirect_leaves_stdout_alone(monkeypatch):
     before = sys.stdout
 
