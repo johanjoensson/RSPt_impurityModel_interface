@@ -111,9 +111,9 @@ def _hermitian(seed):
     return 0.1 * (a + a.conj().T)
 
 
-def test_separate_ed_basis_rotates_away_and_sigma_comes_back(tmp_path, monkeypatch):
+def test_separate_ed_basis_rotates_away_and_sigma_comes_back(shared_tmp_path, monkeypatch):
     sigma = _hermitian(1)
-    arrays, seen = _solve(tmp_path, monkeypatch, "3 2 star", sigma)
+    arrays, seen = _solve(shared_tmp_path, monkeypatch, "3 2 star", sigma)
     fit, ed, corr = _stored("fit_rotation"), _stored("ed_rotation"), _stored("corr_to_solver")
     assert np.allclose(corr, fit @ ed)
     assert np.allclose(seen["corr_to_solver"], corr)
@@ -127,9 +127,9 @@ def test_separate_ed_basis_rotates_away_and_sigma_comes_back(tmp_path, monkeypat
     assert np.allclose(arrays["sig"][:, :, 0], sigma, atol=1e-10)
 
 
-def test_ed_basis_fit_solves_in_the_fitting_basis(tmp_path, monkeypatch):
+def test_ed_basis_fit_solves_in_the_fitting_basis(shared_tmp_path, monkeypatch):
     sigma = _hermitian(2)
-    arrays, _ = _solve(tmp_path, monkeypatch, "3 2 star ed_basis fit", sigma)
+    arrays, _ = _solve(shared_tmp_path, monkeypatch, "3 2 star ed_basis fit", sigma)
     assert np.allclose(_stored("ed_rotation"), np.eye(N))
     assert np.allclose(_stored("corr_to_solver"), _stored("fit_rotation"))
     u4 = _quadrupole_u4()
